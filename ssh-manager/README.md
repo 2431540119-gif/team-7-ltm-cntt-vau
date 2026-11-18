@@ -44,9 +44,14 @@ ssh-manager/
 ## 3. Kết nối tới SSH server
 
 - Các địa chỉ có sẵn trong danh sách chỉ là cấu hình mẫu; chúng không tự tạo hay khởi động SSH server.
-- Bấm **Kiểm tra SSH** trên một mục để kiểm tra đăng nhập. Kết quả sẽ nêu rõ lỗi kết nối, xác thực, hoặc thành công.
+- Ứng dụng xác thực bằng SSH public key; không dùng mật khẩu SSH. Private key ở trên máy chạy ứng dụng, public key được cài trên máy đích.
+- Tạo khóa trên Windows bằng PowerShell: `ssh-keygen -t ed25519`. Giữ private key (`%USERPROFILE%\.ssh\id_ed25519`) riêng tư; chỉ cài tệp `.pub` lên máy đích.
+- Cài public key vào tài khoản Linux đích (lần cài ban đầu có thể cần đăng nhập SSH thủ công): thêm nội dung `id_ed25519.pub` vào `~/.ssh/authorized_keys` của đúng user.
+- Đảm bảo thư mục và file phía máy Linux có quyền phù hợp: `chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys`.
+- Mở PowerShell và chạy `ssh -i "$env:USERPROFILE\.ssh\id_ed25519" <user>@<IP>` một lần để xác nhận fingerprint máy đích và ghi vào `known_hosts`. Không xác nhận fingerprint nếu chưa kiểm tra máy đích.
+- Trong giao diện, lưu Host/IP, Port, User; để trống đường dẫn private key nếu dùng khóa mặc định, hoặc nhập đường dẫn khác nếu cần. Bấm **Kiểm tra SSH**.
+- Nếu private key có passphrase, nhập passphrase để mở khóa key trong phiên hiện tại; đây không phải mật khẩu đăng nhập SSH và không được lưu vào cấu hình.
 - `127.0.0.1` và các địa chỉ `127.x.x.x` trỏ về chính máy đang chạy SSH Manager, không phải máy ảo Linux. Hãy thay bằng IP thật của máy đích.
 - Trên máy Linux đích, cần bật SSH server (ví dụ `sudo systemctl enable --now ssh`) và cho phép truy cập cổng SSH, thường là `22`.
 - Từ Windows, kiểm tra IP/cổng trước bằng `Test-NetConnection <IP-máy-Linux> -Port 22`. Nếu `TcpTestSucceeded` là `False`, hãy kiểm tra IP và chế độ mạng máy ảo (bridge hoặc NAT kèm port forwarding) trước khi chạy lệnh.
-- Chọn **Nạp thông tin** chỉ điền Host/Port/User; nó không tự kết nối. Mật khẩu đã lưu nằm ở backend và không được gửi về trình duyệt: khi chạy lệnh hoặc bấm **Kiểm tra SSH**, backend tự dùng mật khẩu đó.
-- Server chỉ nghe tại `127.0.0.1:8080` (web không có đăng nhập), nên chỉ truy cập được từ chính máy chạy ứng dụng. Mỗi lệnh SSH bị dừng chờ sau 30 giây.
+- Backend chỉ nghe tại `127.0.0.1:8080` mặc định vì giao diện chưa có đăng nhập. Chỉ đổi `BIND_HOST` khi bạn đã đặt bảo vệ mạng phù hợp. Mỗi lệnh SSH bị dừng chờ sau 30 giây.

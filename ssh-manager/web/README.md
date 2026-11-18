@@ -53,7 +53,7 @@ Mở trình duyệt web bất kỳ (Chrome, Edge, Firefox...) và truy cập và
    - Bấm **Xóa** để xóa server khỏi danh sách.
 
 2. **Thực thi lệnh SSH từ xa (`/api/execute`)**:
-   - Điền thông tin kết nối SSH: Host, Port, User, Password.
+   - Điền thông tin kết nối SSH: Host, Port, User và private key nếu không dùng key mặc định.
    - Nhập lệnh (ví dụ: `date`, `hostname`, `whoami`, `uname -a`, `ls -la`) hoặc bấm vào các chip lệnh nhanh.
    - Bấm **Chạy Lệnh 🚀**.
    - Kết quả trả về sẽ xuất hiện ngay trên cửa sổ **Terminal Console Output**.
@@ -61,9 +61,12 @@ Mở trình duyệt web bất kỳ (Chrome, Edge, Firefox...) và truy cập và
 3. **Lịch sử thực thi (`/api/history`)**:
    - Ghi lại thời gian, server mục tiêu, câu lệnh và trạng thái (Thành công / Thất bại) của các lệnh đã chạy trong phiên.
 
-### Mật khẩu server
+### Xác thực bằng SSH key
 
-- Khi thêm server, có thể lưu mật khẩu SSH. Backend tự dùng mật khẩu này khi chạy lệnh trên server đã chọn bằng **Nạp thông tin**; mật khẩu không được gửi về trình duyệt.
-- Mật khẩu được lưu riêng trong `data/credentials.json`, không nằm trong danh sách server và đã được thêm vào `.gitignore`.
-- Tệp mật khẩu là văn bản thuần; chỉ dùng trên máy đáng tin cậy và không chia sẻ tệp này.
+- Ứng dụng dùng public-key authentication, không dùng mật khẩu SSH.
+- Tạo ED25519 key trên Windows bằng `ssh-keygen -t ed25519`, sau đó cài nội dung tệp `.pub` vào `~/.ssh/authorized_keys` của user trên máy Linux.
+- Private key chỉ nằm trên máy chạy backend. Khi thêm server, để trống đường dẫn để dùng `%USERPROFILE%\.ssh\id_ed25519` (hoặc `id_rsa`) mặc định, hoặc chỉ định một đường dẫn private key khác.
+- Nếu private key được mã hóa, ô passphrase chỉ dùng để mở khóa private key trong request; ứng dụng không lưu passphrase.
+- Trước lần kết nối đầu tiên, chạy `ssh -i "$env:USERPROFILE\.ssh\id_ed25519" <user>@<IP>` trong PowerShell để xác nhận fingerprint và thêm host vào `known_hosts`. Backend xác minh host key theo file đó.
+- Backend chỉ lắng nghe `127.0.0.1` mặc định; không đổi `BIND_HOST` sang địa chỉ mạng nếu chưa có xác thực và bảo vệ phù hợp.
 - Khi lệnh SSH thất bại, Terminal Console hiển thị thông báo lỗi cụ thể do backend trả về, kèm mã HTTP.

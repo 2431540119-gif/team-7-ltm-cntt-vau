@@ -12,7 +12,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const execHost = document.getElementById("exec-host");
   const execPort = document.getElementById("exec-port");
   const execUser = document.getElementById("exec-user");
-  const execPass = document.getElementById("exec-pass");
+  const execKeyPassphrase = document.getElementById("exec-key-passphrase");
   const execCommand = document.getElementById("exec-command");
   const btnExec = document.getElementById("btn-exec");
   const terminalOutput = document.getElementById("terminal-output");
@@ -21,7 +21,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const historyTbody = document.getElementById("history-tbody");
   const btnRefreshHistory = document.getElementById("btn-refresh-history");
 
-  // Saved server picked with "Nạp thông tin"; its password stays on the backend.
+  // Saved server picks are resolved by the backend; passphrases stay in memory only.
   let selectedServerName = "";
   [execHost, execPort, execUser].forEach((el) =>
     el.addEventListener("input", () => {
@@ -53,7 +53,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const btnQuickSample = document.getElementById("btn-quick-sample");
       if (btnQuickSample) {
         btnQuickSample.addEventListener("click", () => {
-          saveServer("Rebex SSH Test Demo", "test.rebex.net", 22, "demo", "password");
+          saveServer("Rebex SSH Test Demo", "test.rebex.net", 22, "demo", "");
         });
       }
       return;
@@ -66,7 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
       item.innerHTML = `
         <div class="server-info">
           <h4>${escapeHtml(srv.name)}</h4>
-          <p>${escapeHtml(srv.user ? srv.user + "@" : "")}${escapeHtml(srv.host)}:${srv.port}${srv.hasPassword ? '<span class="tag-saved-pass">🔒 Đã lưu pass</span>' : ""}</p>
+          <p>${escapeHtml(srv.user ? srv.user + "@" : "")}${escapeHtml(srv.host)}:${srv.port}${srv.hasKey ? '<span class="tag-saved-pass">🔑 SSH key</span>' : '<span class="tag-saved-pass">⚠️ Chưa thấy key</span>'}</p>
         </div>
         <div class="server-actions">
           <button class="btn btn-primary btn-sm btn-select-srv">Chọn</button>
@@ -79,8 +79,8 @@ document.addEventListener("DOMContentLoaded", () => {
         execHost.value = srv.host;
         execPort.value = srv.port;
         execUser.value = srv.user || "";
-        execPass.value = "";
-        selectedServerName = srv.hasPassword ? srv.name : "";
+        execKeyPassphrase.value = "";
+        selectedServerName = srv.name;
         
         const activeBadge = document.getElementById("active-server-badge");
         const activeName = document.getElementById("active-server-name");
@@ -89,29 +89,14 @@ document.addEventListener("DOMContentLoaded", () => {
           activeBadge.classList.remove("hidden");
         }
 
-        if (!srv.hasPassword) {
-          execPass.focus();
-        } else {
-          execCommand.focus();
-        }
-        appendTerminal(`> Đã chọn server [${srv.name}] (${srv.host}:${srv.port})${srv.hasPassword ? " - Dùng pass bảo mật đã lưu" : ""}\n`);
+        execCommand.focus();
+        appendTerminal(`> Đã chọn server [${srv.name}] (${srv.host}:${srv.port}) - Xác thực bằng SSH private key\n`);
       });
 
       item.querySelector(".btn-test-srv").addEventListener("click", async (event) => {
-        const password =
-          execHost.value === srv.host &&
-            String(execPort.value) === String(srv.port) &&
-            execUser.value === (srv.user || "")
-            ? execPass.value
-            : "";
-        if (!password && !srv.hasPassword) {
-          execHost.value = srv.host;
-          execPort.value = srv.port;
-          execUser.value = srv.user || "";
-          execPass.focus();
-          appendTerminal(`❌ Chưa có mật khẩu cho [${srv.name}]. Đã nạp thông tin; nhập mật khẩu rồi bấm Kiểm tra SSH lần nữa.\n`);
-          return;
-        }
+        execHost.value = srv.host;
+        execPort.value = srv.port;
+        execUser.value = srv.user || "";
 
         const button = event.currentTarget;
         button.disabled = true;
@@ -121,11 +106,10 @@ document.addEventListener("DOMContentLoaded", () => {
           const res = await fetch("/api/test-connection", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(
-              password
-                ? { host: srv.host, port: srv.port, user: srv.user, password }
-                : { serverName: srv.name }
-            ),
+            body: JSON.stringify({
+              serverName: srv.name,
+              passphrase: execKeyPassphrase.value,
+            }),
           });
           const body = await res.text();
           let data;
@@ -171,29 +155,29 @@ document.addEventListener("DOMContentLoaded", () => {
     const host = document.getElementById("server-host").value.trim();
     const port = parseInt(document.getElementById("server-port").value, 10) || 22;
     const user = document.getElementById("server-user").value.trim();
-    const password = document.getElementById("server-password").value;
+    const keyPath = document.getElementById("server-key").value.trim();
 
     if (!host) {
       alert("Vui lòng nhập Host / IP!");
       return;
     }
 
-    const saved = await saveServer(name || `${host}:${port}`, host, port, user, password);
+    const saved = await saveServer(name || `${host}:${port}`, host, port, user, keyPath);
     if (saved) {
       document.getElementById("server-name").value = "";
       document.getElementById("server-host").value = "";
       document.getElementById("server-user").value = "";
-      document.getElementById("server-password").value = "";
+      document.getElementById("server-key").value = "";
       addServerFormEl.classList.add("hidden");
     }
   });
 
-  async function saveServer(name, host, port, user, password = "") {
+  async function saveServer(name, host, port, user, keyPath = "") {
     try {
       const res = await fetch("/api/servers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, host, port, user, password }),
+        body: JSON.stringify({ name, host, port, user, keyPath }),
       });
       if (!res.ok) throw new Error(await responseError(res, "Lỗi khi lưu server"));
       const updated = await res.json();
@@ -236,18 +220,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const host = execHost.value.trim();
     const port = parseInt(execPort.value, 10) || 22;
     const user = execUser.value.trim();
-    const password = execPass.value;
+    const passphrase = execKeyPassphrase.value;
     const command = execCommand.value.trim();
 
     if (!host || !user || !command) {
       appendTerminal("❌ LỖI: Vui lòng nhập Host, User và Lệnh thực thi.\n");
       return;
     }
-    if (!password && !selectedServerName) {
-      appendTerminal("❌ LỖI: Chưa nhập mật khẩu SSH. Hãy nhập mật khẩu hoặc thêm mật khẩu khi lưu server.\n");
-      return;
-    }
-
     btnExec.disabled = true;
     btnExec.textContent = "Đang chạy...";
     appendTerminal(`\n$ [${user}@${host}:${port}] ${command}\n⏳ Đang kết nối SSH và thực thi lệnh...\n`);
@@ -256,7 +235,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await fetch("/api/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ host, port, user, password, command, serverName: selectedServerName }),
+        body: JSON.stringify({ host, port, user, passphrase, command, serverName: selectedServerName }),
       });
 
       const body = await res.text();

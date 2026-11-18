@@ -77,8 +77,9 @@
             <input type="text" id="server-user" placeholder="root, ubuntu, demo...">
           </div>
           <div class="form-group">
-            <label for="server-password">Mật khẩu SSH (tùy chọn):</label>
-            <input type="password" id="server-password" placeholder="••••••••" autocomplete="new-password">
+            <label for="server-key">Đường dẫn private key (tùy chọn):</label>
+            <input type="text" id="server-key" placeholder="C:\Users\<tên>\.ssh\id_ed25519">
+            <span class="form-tip">Bỏ trống để tự dùng id_ed25519 hoặc id_rsa</span>
           </div>
           <div class="form-actions">
             <button id="btn-save-server" class="btn btn-success btn-sm">💾 Lưu Cấu Hình</button>
@@ -124,8 +125,8 @@
               <input type="text" id="exec-user" placeholder="root / demo" required>
             </div>
             <div class="form-group flex-1">
-              <label for="exec-pass">Mật khẩu:</label>
-              <input type="password" id="exec-pass" placeholder="Nhập pass (nếu chưa lưu)">
+              <label for="exec-key-passphrase">Passphrase khóa (nếu có):</label>
+              <input type="password" id="exec-key-passphrase" placeholder="Chỉ nhập khi private key được mã hóa">
             </div>
           </div>
 

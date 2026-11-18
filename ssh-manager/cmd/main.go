@@ -16,10 +16,9 @@ import (
 )
 
 var (
-	historyStore    = history.NewStore()
-	dataPath        = "data/servers.json"
-	credentialsPath = "data/credentials.json"
-	webDir          = "web"
+	historyStore = history.NewStore()
+	dataPath     = "data/servers.json"
+	webDir       = "web"
 
 	// mu serializes access to the JSON data files.
 	mu sync.Mutex
@@ -30,7 +29,6 @@ func resolvePaths() {
 	if _, err := os.Stat("data"); os.IsNotExist(err) {
 		if _, err := os.Stat("ssh-manager/data"); err == nil {
 			dataPath = "ssh-manager/data/servers.json"
-			credentialsPath = "ssh-manager/data/credentials.json"
 			webDir = "ssh-manager/web"
 		}
 	}
@@ -40,7 +38,8 @@ type ExecuteRequest struct {
 	Host       string `json:"host"`
 	Port       int    `json:"port"`
 	User       string `json:"user"`
-	Password   string `json:"password"`
+	KeyPath    string `json:"keyPath"`
+	Passphrase string `json:"passphrase"`
 	Command    string `json:"command"`
 	ServerName string `json:"serverName"`
 }
@@ -51,26 +50,45 @@ type ExecuteResponse struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// serverView is a server as sent to the browser: it never carries the password.
+// serverView is a server as sent to the browser.
 type serverView struct {
-	server.Server
-	HasPassword bool `json:"hasPassword"`
+	Name   string `json:"name"`
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
+	User   string `json:"user,omitempty"`
+	HasKey bool   `json:"hasKey"`
 }
 
-func serverViews(servers []server.Server, credentials map[string]string) []serverView {
+func serverViews(servers []server.Server) []serverView {
 	views := make([]serverView, len(servers))
 	for i, s := range servers {
-		s.Password = ""
-		views[i] = serverView{Server: s, HasPassword: credentials[s.Name] != ""}
+		keyPath := s.KeyPath
+		if keyPath == "" {
+			if home, err := os.UserHomeDir(); err == nil {
+				candidate := filepath.Join(home, ".ssh", "id_ed25519")
+				if _, err := os.Stat(candidate); err == nil {
+					keyPath = candidate
+				} else {
+					candidate = filepath.Join(home, ".ssh", "id_rsa")
+					if _, err := os.Stat(candidate); err == nil {
+						keyPath = candidate
+					}
+				}
+			}
+		}
+		_, statErr := os.Stat(keyPath)
+		views[i] = serverView{
+			Name: s.Name, Host: s.Host, Port: s.Port, User: s.User,
+			HasKey: statErr == nil,
+		}
 	}
 	return views
 }
 
-// resolveTarget fills a request that names a saved server and has no password.
-// Host, port, user and password all come from the saved entry, so a saved
-// password can never be sent to a host the caller chose.
+// resolveTarget fills a request that names a saved server.
+// Host, port, user and private-key path come from the saved entry.
 func resolveTarget(req *ExecuteRequest) error {
-	if req.Password != "" || req.ServerName == "" {
+	if req.ServerName == "" {
 		return nil
 	}
 	mu.Lock()
@@ -79,18 +97,11 @@ func resolveTarget(req *ExecuteRequest) error {
 	if err != nil {
 		return fmt.Errorf("Không thể đọc danh sách server: %v", err)
 	}
-	credentials, err := server.LoadCredentials(credentialsPath)
-	if err != nil {
-		return fmt.Errorf("Không thể đọc mật khẩu server: %v", err)
-	}
 	for _, s := range servers {
 		if s.Name != req.ServerName {
 			continue
 		}
-		if credentials[s.Name] == "" {
-			return fmt.Errorf("Server %q chưa có mật khẩu đã lưu", s.Name)
-		}
-		req.Host, req.Port, req.User, req.Password = s.Host, s.Port, s.User, credentials[s.Name]
+		req.Host, req.Port, req.User, req.KeyPath = s.Host, s.Port, s.User, s.KeyPath
 		return nil
 	}
 	return fmt.Errorf("Không tìm thấy server %q", req.ServerName)
@@ -104,13 +115,8 @@ func handleGetServers(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("Không thể đọc danh sách server: %v", err), http.StatusInternalServerError)
 		return
 	}
-	credentials, err := server.LoadCredentials(credentialsPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Không thể đọc mật khẩu server: %v", err), http.StatusInternalServerError)
-		return
-	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(serverViews(servers, credentials))
+	json.NewEncoder(w).Encode(serverViews(servers))
 }
 
 func handleAddServer(w http.ResponseWriter, r *http.Request) {
@@ -148,20 +154,8 @@ func handleAddServer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("Không thể lưu server: %v", err), http.StatusInternalServerError)
 		return
 	}
-	credentials, err := server.LoadCredentials(credentialsPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Không thể đọc mật khẩu server: %v", err), http.StatusInternalServerError)
-		return
-	}
-	if newServer.Password != "" {
-		credentials[newServer.Name] = newServer.Password
-	}
-	if err := server.SaveCredentials(credentialsPath, credentials); err != nil {
-		http.Error(w, fmt.Sprintf("Không thể lưu mật khẩu server: %v", err), http.StatusInternalServerError)
-		return
-	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(serverViews(servers, credentials))
+	json.NewEncoder(w).Encode(serverViews(servers))
 }
 
 func handleDeleteServer(w http.ResponseWriter, r *http.Request) {
@@ -190,18 +184,8 @@ func handleDeleteServer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Lỗi lưu file", http.StatusInternalServerError)
 		return
 	}
-	credentials, err := server.LoadCredentials(credentialsPath)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Không thể đọc mật khẩu server: %v", err), http.StatusInternalServerError)
-		return
-	}
-	delete(credentials, name)
-	if err := server.SaveCredentials(credentialsPath, credentials); err != nil {
-		http.Error(w, fmt.Sprintf("Không thể cập nhật mật khẩu server: %v", err), http.StatusInternalServerError)
-		return
-	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(serverViews(filtered, credentials))
+	json.NewEncoder(w).Encode(serverViews(filtered))
 }
 
 func writeExecuteError(w http.ResponseWriter, status int, message string) {
@@ -229,12 +213,7 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 		writeExecuteError(w, http.StatusBadRequest, "Cần nhập Host, User và Lệnh thực thi")
 		return
 	}
-	if req.Password == "" {
-		writeExecuteError(w, http.StatusBadRequest, "Chưa nhập mật khẩu SSH")
-		return
-	}
-
-	output, err := ssh.Execute(req.Host, req.Port, req.User, req.Password, req.Command)
+	output, err := ssh.Execute(req.Host, req.Port, req.User, req.KeyPath, req.Passphrase, req.Command)
 	if err != nil {
 		target := fmt.Sprintf("%s@%s:%d", req.User, req.Host, req.Port)
 		historyStore.Add(target, req.Command, err.Error(), false)
@@ -272,12 +251,7 @@ func handleTestConnection(w http.ResponseWriter, r *http.Request) {
 		writeExecuteError(w, http.StatusBadRequest, "Cần nhập Host và User")
 		return
 	}
-	if req.Password == "" {
-		writeExecuteError(w, http.StatusBadRequest, "Server chưa có mật khẩu đã lưu. Hãy chọn server, nhập mật khẩu rồi chạy lệnh.")
-		return
-	}
-
-	output, err := ssh.Execute(req.Host, req.Port, req.User, req.Password, "whoami")
+	output, err := ssh.Execute(req.Host, req.Port, req.User, req.KeyPath, req.Passphrase, "whoami")
 	if err != nil {
 		writeExecuteError(w, http.StatusBadGateway, err.Error())
 		return
@@ -302,9 +276,6 @@ func main() {
 	dir := filepath.Dir(dataPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		log.Printf("Cảnh báo tạo thư mục data: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(credentialsPath), 0755); err != nil {
-		log.Printf("Cảnh báo tạo thư mục lưu mật khẩu: %v", err)
 	}
 
 	// API Routes
@@ -334,8 +305,11 @@ func main() {
 		port = "8080"
 	}
 	// Listen on all network interfaces (0.0.0.0) so other devices in the same LAN/WiFi can access.
-	// Can be overridden with BIND_HOST=127.0.0.1 for local-only testing.
+	// Keep the unauthenticated web UI local by default; override only on trusted networks.
 	bindHost := os.Getenv("BIND_HOST")
+	if bindHost == "" {
+		bindHost = "127.0.0.1"
+	}
 	addr := bindHost + ":" + port
 
 	fmt.Println("==================================================")
@@ -343,7 +317,7 @@ func main() {
 	fmt.Println("==================================================")
 	fmt.Printf(" Server dang chay tai:\n")
 	fmt.Printf("   👉 Local:   http://localhost:%s\n", port)
-	fmt.Printf("   👉 LAN/WiFi: http://<IP_MAY_TINH>:%s\n", port)
+	fmt.Printf("   👉 Host:     %s\n", bindHost)
 	fmt.Println("--------------------------------------------------")
 	fmt.Println(" Nhan Ctrl+C de dung server...")
 	fmt.Println("==================================================")
