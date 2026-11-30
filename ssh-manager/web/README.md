@@ -68,5 +68,8 @@ Mở trình duyệt web bất kỳ (Chrome, Edge, Firefox...) và truy cập và
 - Private key chỉ nằm trên máy chạy backend. Khi thêm server, để trống đường dẫn để dùng `%USERPROFILE%\.ssh\id_ed25519` (hoặc `id_rsa`) mặc định, hoặc chỉ định một đường dẫn private key khác.
 - Nếu private key được mã hóa, ô passphrase chỉ dùng để mở khóa private key trong request; ứng dụng không lưu passphrase.
 - Trước lần kết nối đầu tiên, chạy `ssh -i "$env:USERPROFILE\.ssh\id_ed25519" <user>@<IP>` trong PowerShell để xác nhận fingerprint và thêm host vào `known_hosts`. Backend xác minh host key theo file đó.
-- Backend chỉ lắng nghe `127.0.0.1` mặc định; không đổi `BIND_HOST` sang địa chỉ mạng nếu chưa có xác thực và bảo vệ phù hợp.
-- Khi lệnh SSH thất bại, Terminal Console hiển thị thông báo lỗi cụ thể do backend trả về, kèm mã HTTP.
+- Backend chỉ lắng nghe trên loopback; `BIND_HOST` ngoài loopback hoặc wildcard sẽ bị từ chối. Request từ trình duyệt phải cùng origin local.
+- Trong **Quản Lý SSH Key**, tạo ED25519 hoặc RSA 3072-bit ở backend, xem/copy public key và SHA256 fingerprint. Private key không được trả về API; passphrase không lưu và chỉ dùng trong request.
+- Cài key tự động cần một key SSH hiện có để bootstrap. Nếu chưa có, cài public key thủ công vào `~/.ssh/authorized_keys`, sau đó chọn **Xác minh / gắn thủ công**.
+- Khi thu hồi, backend chỉ loại bỏ chính xác public key do ứng dụng quản lý; key khác trong `authorized_keys` được giữ nguyên. Key không thể xóa khỏi backend khi còn được gắn hoặc ghi nhận đã cài trên server.
+- Khi lệnh SSH thất bại, Terminal Console hiển thị thông báo lỗi phù hợp do backend trả về, kèm mã HTTP.

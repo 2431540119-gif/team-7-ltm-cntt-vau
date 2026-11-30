@@ -359,9 +359,11 @@ button {
   font-weight: 700;
 }
 
-.form-group input {
+.form-group input,
+.form-group select,
+.form-group textarea {
   width: 100%;
-  height: 40px;
+  min-height: 40px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   outline: none;
@@ -372,13 +374,25 @@ button {
   transition: 150ms ease;
 }
 
-.form-group input::placeholder {
+.form-group input::placeholder,
+.form-group textarea::placeholder {
   color: #adb7c5;
 }
 
-.form-group input:focus {
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
   border-color: #84aafa;
   box-shadow: 0 0 0 3px rgba(36, 107, 253, 0.09);
+}
+
+.form-group textarea {
+  min-height: 76px;
+  padding: 9px 11px;
+  resize: vertical;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .form-row {
@@ -496,6 +510,84 @@ button {
   min-width: 0;
   padding-left: 8px;
   padding-right: 8px;
+}
+
+.key-management-section {
+  margin-bottom: 20px;
+}
+
+.key-install-tip {
+  margin: 4px 0 14px;
+}
+
+.managed-key-list {
+  display: grid;
+  gap: 12px;
+}
+
+.managed-key-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  padding: 14px;
+}
+
+.managed-key-header,
+.managed-key-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.managed-key-header h3 {
+  font-size: 13px;
+}
+
+.managed-key-meta,
+.managed-key-install-state {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.managed-key-item textarea {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  margin: 10px 0 7px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--text);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.managed-key-controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(180px, 1fr) repeat(3, auto);
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.managed-key-controls .form-group {
+  margin-bottom: 0;
+}
+
+.managed-key-controls .btn {
+  min-height: 40px;
+  font-size: 11px;
+  padding: 7px 9px;
+}
+
+.managed-key-action-status {
+  margin-top: 9px;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .empty-state {
@@ -713,6 +805,16 @@ button {
 
   .server-actions {
     flex-direction: column;
+  }
+
+  .managed-key-header,
+  .managed-key-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .managed-key-controls {
+    grid-template-columns: 1fr;
   }
 
   .terminal-title {

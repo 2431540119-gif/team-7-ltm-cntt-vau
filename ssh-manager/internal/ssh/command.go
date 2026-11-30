@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -91,7 +92,17 @@ func loadPrivateKey(keyPath, passphrase string) (ssh.Signer, error) {
 		}
 	}
 
-	key, err := os.ReadFile(keyPath)
+	keyFile, err := openPrivateKeyFile(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("không thể mở private key: %w", err)
+	}
+	defer keyFile.Close()
+
+	if err := checkPrivateKeyPermissions(keyFile); err != nil {
+		return nil, fmt.Errorf("quyền truy cập private key không an toàn: %w", err)
+	}
+
+	key, err := io.ReadAll(keyFile)
 	if err != nil {
 		return nil, fmt.Errorf("không thể đọc private key %q: %w", keyPath, err)
 	}
@@ -111,12 +122,46 @@ func loadPrivateKey(keyPath, passphrase string) (ssh.Signer, error) {
 	return signer, nil
 }
 
+func openPrivateKeyFile(keyPath string) (*os.File, error) {
+	info, err := os.Stat(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("đường dẫn private key không hợp lệ: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("private key phải trỏ tới file thông thường")
+	}
+
+	file, err := os.Open(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("không thể mở file private key: %w", err)
+	}
+	fileInfo, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, fmt.Errorf("không thể kiểm tra file private key: %w", err)
+	}
+	pathInfo, err := os.Stat(keyPath)
+	if err != nil {
+		file.Close()
+		return nil, fmt.Errorf("đường dẫn private key đã thay đổi: %w", err)
+	}
+	if !fileInfo.Mode().IsRegular() || !os.SameFile(fileInfo, pathInfo) {
+		file.Close()
+		return nil, fmt.Errorf("đường dẫn private key không trỏ ổn định tới file thông thường")
+	}
+	return file, nil
+}
+
 func hostKeyCallback() (ssh.HostKeyCallback, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("không xác định được thư mục người dùng: %w", err)
 	}
 	knownHostsPath := filepath.Join(home, ".ssh", "known_hosts")
+	return newHostKeyCallback(knownHostsPath)
+}
+
+func newHostKeyCallback(knownHostsPath string) (ssh.HostKeyCallback, error) {
 	callback, err := knownhosts.New(knownHostsPath)
 	if err != nil {
 		if os.IsNotExist(err) {

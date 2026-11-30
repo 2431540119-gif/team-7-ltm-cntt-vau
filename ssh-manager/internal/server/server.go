@@ -12,6 +12,7 @@ type Server struct {
 	Port    int    `json:"port"`
 	User    string `json:"user,omitempty"`
 	KeyPath string `json:"keyPath,omitempty"`
+	KeyID   string `json:"keyId,omitempty"`
 }
 
 // Load reads the server list from a JSON file.

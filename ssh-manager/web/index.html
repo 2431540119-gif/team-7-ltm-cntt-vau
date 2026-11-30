@@ -166,6 +166,49 @@
       </section>
     </div>
 
+    <section class="card key-management-section">
+      <div class="card-header">
+        <div class="card-title-group">
+          <svg class="header-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="8" cy="15" r="5"></circle>
+            <path d="m21 2-9.6 9.6"></path>
+            <path d="m15.5 7.5 3 3"></path>
+            <path d="m18.5 4.5 3 3"></path>
+          </svg>
+          <h2>Quản Lý SSH Key</h2>
+        </div>
+        <button id="btn-refresh-keys" class="btn btn-secondary btn-sm">Làm mới</button>
+      </div>
+      <form id="create-key-form" class="form-container">
+        <h3>Tạo cặp key mới ở Backend</h3>
+        <div class="form-row">
+          <div class="form-group flex-2">
+            <label for="key-name">Tên key:</label>
+            <input id="key-name" type="text" maxlength="120" placeholder="VD: production-2026" required>
+          </div>
+          <div class="form-group flex-1">
+            <label for="key-algorithm">Thuật toán:</label>
+            <select id="key-algorithm">
+              <option value="ED25519">ED25519</option>
+              <option value="RSA">RSA 3072-bit</option>
+            </select>
+          </div>
+          <div class="form-group flex-1">
+            <label for="key-create-passphrase">Passphrase (tùy chọn):</label>
+            <input id="key-create-passphrase" type="password" autocomplete="new-password" placeholder="Không được lưu">
+          </div>
+        </div>
+        <div class="form-actions">
+          <button id="btn-create-key" class="btn btn-primary" type="submit">Tạo SSH Key</button>
+          <span class="form-tip">Private key chỉ lưu ở backend với quyền hạn chế. Passphrase không lưu; nếu nhập, cần nhập lại khi sử dụng.</span>
+        </div>
+      </form>
+      <p class="form-tip key-install-tip">Cài tự động cần một key SSH hiện có để đăng nhập. Nếu chưa có, sao chép public key vào <code>~/.ssh/authorized_keys</code> trên máy đích, rồi dùng chức năng xác minh/gắn thủ công.</p>
+      <div id="managed-key-list" class="managed-key-list">
+        <p class="empty-state">Đang tải key...</p>
+      </div>
+    </section>
+
     <!-- HÀNG DƯỚI: Lịch sử thực thi -->
     <section class="card history-section">
       <div class="card-header">

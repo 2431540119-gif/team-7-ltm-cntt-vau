@@ -20,9 +20,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const historyTbody = document.getElementById("history-tbody");
   const btnRefreshHistory = document.getElementById("btn-refresh-history");
+  const createKeyForm = document.getElementById("create-key-form");
+  const managedKeyList = document.getElementById("managed-key-list");
+  const btnRefreshKeys = document.getElementById("btn-refresh-keys");
 
   // Saved server picks are resolved by the backend; passphrases stay in memory only.
   let selectedServerName = "";
+  let savedServers = [];
   [execHost, execPort, execUser].forEach((el) =>
     el.addEventListener("input", () => {
       selectedServerName = "";
@@ -35,13 +39,16 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await fetch("/api/servers");
       if (!res.ok) throw new Error("Lỗi tải server");
       const servers = await res.json();
+      savedServers = servers;
       renderServers(servers);
+      await loadManagedKeys();
     } catch (err) {
       serverListEl.innerHTML = `<p class="empty-state text-danger">Không thể tải server: ${err.message}</p>`;
     }
   }
 
   function renderServers(servers) {
+    savedServers = servers || [];
     if (!servers || servers.length === 0) {
       serverListEl.innerHTML = `
         <div class="empty-state">
@@ -66,7 +73,7 @@ document.addEventListener("DOMContentLoaded", () => {
       item.innerHTML = `
         <div class="server-info">
           <h4>${escapeHtml(srv.name)}</h4>
-          <p>${escapeHtml(srv.user ? srv.user + "@" : "")}${escapeHtml(srv.host)}:${srv.port}${srv.hasKey ? '<span class="tag-saved-pass">🔑 SSH key</span>' : '<span class="tag-saved-pass">⚠️ Chưa thấy key</span>'}</p>
+          <p>${escapeHtml(srv.user ? srv.user + "@" : "")}${escapeHtml(srv.host)}:${srv.port}${srv.keyId ? '<span class="tag-saved-pass">🔐 Managed key</span>' : srv.hasKey ? '<span class="tag-saved-pass">🔑 SSH key</span>' : '<span class="tag-saved-pass">⚠️ Chưa thấy key</span>'}</p>
         </div>
         <div class="server-actions">
           <button class="btn btn-primary btn-sm btn-select-srv">Chọn</button>
@@ -129,6 +136,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } finally {
           button.disabled = false;
           button.textContent = "Kiểm tra SSH";
+          execKeyPassphrase.value = "";
         }
       });
 
@@ -182,6 +190,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!res.ok) throw new Error(await responseError(res, "Lỗi khi lưu server"));
       const updated = await res.json();
       renderServers(updated);
+      await loadManagedKeys();
       return true;
     } catch (err) {
       alert("Lỗi: " + err.message);
@@ -208,6 +217,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!res.ok) throw new Error(await responseError(res, "Lỗi khi xóa server"));
       const updated = await res.json();
       renderServers(updated);
+      await loadManagedKeys();
     } catch (err) {
       alert("Lỗi: " + err.message);
     }
@@ -256,9 +266,226 @@ document.addEventListener("DOMContentLoaded", () => {
     } finally {
       btnExec.disabled = false;
       btnExec.textContent = "Chạy Lệnh 🚀";
+      execKeyPassphrase.value = "";
       loadHistory();
     }
   });
+
+  createKeyForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = document.getElementById("key-name").value.trim();
+    const algorithm = document.getElementById("key-algorithm").value;
+    const passphrase = document.getElementById("key-create-passphrase").value;
+    const button = document.getElementById("btn-create-key");
+    button.disabled = true;
+    button.textContent = "Đang tạo...";
+    try {
+      const res = await fetch("/api/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, algorithm, passphrase }),
+      });
+      if (!res.ok) throw new Error(await responseError(res, "Không thể tạo key"));
+      document.getElementById("key-name").value = "";
+      await loadManagedKeys();
+    } catch (err) {
+      alert("Lỗi tạo key: " + err.message);
+    } finally {
+      document.getElementById("key-create-passphrase").value = "";
+      button.disabled = false;
+      button.textContent = "Tạo SSH Key";
+    }
+  });
+
+  async function loadManagedKeys() {
+    try {
+      const res = await fetch("/api/keys");
+      if (!res.ok) throw new Error(await responseError(res, "Không thể tải key"));
+      renderManagedKeys(await res.json());
+    } catch (err) {
+      managedKeyList.textContent = `Không thể tải key: ${err.message}`;
+    }
+  }
+
+  function renderManagedKeys(keys) {
+    managedKeyList.replaceChildren();
+    if (!keys || keys.length === 0) {
+      managedKeyList.innerHTML = '<p class="empty-state">Chưa có key do ứng dụng quản lý.</p>';
+      return;
+    }
+
+    keys.forEach((key) => {
+      const item = document.createElement("article");
+      item.className = "managed-key-item";
+      const inUse = key.inUseBy || [];
+      const installed = key.installedOn || [];
+      item.innerHTML = `
+        <div class="managed-key-header">
+          <h3>${escapeHtml(key.name)} <span class="managed-key-meta">(${escapeHtml(key.algorithm)})</span></h3>
+          <span class="managed-key-meta">${inUse.length ? `Đang gắn: ${escapeHtml(inUse.join(", "))}` : "Chưa gắn server"}</span>
+        </div>
+        <p class="managed-key-meta">SHA256 fingerprint: <code>${escapeHtml(key.fingerprint)}</code></p>
+        <p class="managed-key-install-state">${installed.length ? `Được ghi nhận đã cài: ${escapeHtml(installed.join(", "))}` : "Chưa ghi nhận cài trên server"}</p>
+      `;
+
+      const publicKey = document.createElement("textarea");
+      publicKey.readOnly = true;
+      publicKey.value = key.publicKey;
+      publicKey.setAttribute("aria-label", `Public key ${key.name}`);
+      item.appendChild(publicKey);
+
+      const controls = document.createElement("div");
+      controls.className = "managed-key-controls";
+      const serverField = document.createElement("div");
+      serverField.className = "form-group";
+      const serverLabel = document.createElement("label");
+      serverLabel.textContent = "Server";
+      const serverSelect = document.createElement("select");
+      serverSelect.className = "managed-key-server";
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Chọn server";
+      serverSelect.appendChild(placeholder);
+      savedServers.forEach((srv) => {
+        const option = document.createElement("option");
+        option.value = srv.name;
+        option.textContent = `${srv.name} (${srv.host}:${srv.port})`;
+        serverSelect.appendChild(option);
+      });
+      serverField.append(serverLabel, serverSelect);
+
+      const passphraseField = document.createElement("div");
+      passphraseField.className = "form-group";
+      const passphraseLabel = document.createElement("label");
+      passphraseLabel.textContent = "Passphrase key bootstrap/current";
+      const passphraseInput = document.createElement("input");
+      passphraseInput.type = "password";
+      passphraseInput.autocomplete = "off";
+      passphraseInput.placeholder = "Chỉ dùng trong request";
+      passphraseField.append(passphraseLabel, passphraseInput);
+
+      const actions = document.createElement("div");
+      actions.className = "managed-key-actions";
+      const copyButton = document.createElement("button");
+      copyButton.type = "button";
+      copyButton.className = "btn btn-secondary btn-sm";
+      copyButton.textContent = "Sao chép public key";
+      copyButton.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(key.publicKey);
+          setKeyStatus(item, "Đã sao chép public key.");
+        } catch (err) {
+          publicKey.focus();
+          publicKey.select();
+          setKeyStatus(item, "Hãy sao chép public key đã chọn.");
+        }
+      });
+
+      const installButton = document.createElement("button");
+      installButton.type = "button";
+      installButton.className = "btn btn-primary btn-sm";
+      installButton.textContent = "Cài / luân chuyển";
+      installButton.addEventListener("click", () =>
+        runManagedKeyAction(item, "/api/servers/key", "POST", key, serverSelect, passphraseInput)
+      );
+
+      const attachButton = document.createElement("button");
+      attachButton.type = "button";
+      attachButton.className = "btn btn-secondary btn-sm";
+      attachButton.textContent = "Xác minh / gắn thủ công";
+      attachButton.addEventListener("click", () =>
+        runManagedKeyAction(item, "/api/servers/key/attach", "POST", key, serverSelect, passphraseInput)
+      );
+
+      const revokeButton = document.createElement("button");
+      revokeButton.type = "button";
+      revokeButton.className = "btn btn-danger btn-sm";
+      revokeButton.textContent = "Thu hồi khỏi server";
+      const updateRevokeButton = () => {
+        const selected = serverSelect.value;
+        revokeButton.disabled = !inUse.includes(selected) && !installed.includes(selected);
+      };
+      serverSelect.addEventListener("change", updateRevokeButton);
+      revokeButton.addEventListener("click", () => {
+        const serverName = serverSelect.value;
+        if (!serverName) {
+          setKeyStatus(item, "Hãy chọn server cần thu hồi key.");
+          return;
+        }
+        if (!confirm(`Chỉ xóa public key này khỏi authorized_keys của "${serverName}"?`)) return;
+        runManagedKeyAction(item, "/api/servers/key", "DELETE", key, serverSelect, passphraseInput);
+      });
+      updateRevokeButton();
+
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "btn btn-danger btn-sm";
+      deleteButton.textContent = "Xóa key backend";
+      deleteButton.disabled = inUse.length > 0 || installed.length > 0;
+      deleteButton.title = deleteButton.disabled ? "Thu hồi khỏi mọi server trước khi xóa" : "";
+      deleteButton.addEventListener("click", async () => {
+        if (!confirm(`Xóa private key "${key.name}" khỏi backend?`)) return;
+        try {
+          const res = await fetch(`/api/keys?id=${encodeURIComponent(key.id)}`, { method: "DELETE" });
+          if (!res.ok) throw new Error(await responseError(res, "Không thể xóa key"));
+          await loadManagedKeys();
+        } catch (err) {
+          setKeyStatus(item, err.message);
+        }
+      });
+
+      actions.append(copyButton, deleteButton);
+      controls.append(serverField, passphraseField, installButton, attachButton, revokeButton);
+      item.append(controls, actions);
+      managedKeyList.appendChild(item);
+    });
+  }
+
+  async function runManagedKeyAction(item, url, method, key, serverSelect, passphraseInput) {
+    const serverName = serverSelect.value;
+    if (!serverName) {
+      setKeyStatus(item, "Hãy chọn server trước.");
+      return;
+    }
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serverName,
+          keyId: key.id,
+          passphrase: passphraseInput.value,
+        }),
+      });
+      const body = await res.text();
+      let data;
+      try {
+        data = JSON.parse(body);
+      } catch {
+        throw new Error(body || `Backend trả về lỗi HTTP ${res.status}`);
+      }
+      if (!res.ok) throw new Error(data.error || `Backend trả về lỗi HTTP ${res.status}`);
+      setKeyStatus(item, data.warning || "Thao tác key hoàn tất.");
+      await loadServers();
+      await loadManagedKeys();
+    } catch (err) {
+      setKeyStatus(item, err.message);
+    } finally {
+      passphraseInput.value = "";
+    }
+  }
+
+  function setKeyStatus(item, message) {
+    let status = item.querySelector(".managed-key-action-status");
+    if (!status) {
+      status = document.createElement("p");
+      status.className = "managed-key-action-status";
+      item.appendChild(status);
+    }
+    status.textContent = message;
+  }
+
+  btnRefreshKeys.addEventListener("click", loadManagedKeys);
 
   // Quick Command Chips
   document.querySelectorAll(".btn-chip[data-cmd]").forEach((chip) => {
