@@ -38,8 +38,10 @@ func Execute(host string, port int, user, keyPath, passphrase, cmd string) (stri
 	}
 
 	config := &ssh.ClientConfig{
-		User:            user,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(privateKey)},
+		User: user,
+		// Private key dùng để ký bước xác thực, không gửi nguyên file qua mạng.
+		Auth: []ssh.AuthMethod{ssh.PublicKeys(privateKey)},
+		// Chỉ kết nối tới máy chủ có host key tin cậy trong known_hosts.
 		HostKeyCallback: hostKeyCallback,
 		Timeout:         10 * time.Second,
 	}
@@ -82,6 +84,7 @@ func Execute(host string, port int, user, keyPath, passphrase, cmd string) (stri
 
 func loadPrivateKey(keyPath, passphrase string) (ssh.Signer, error) {
 	if keyPath == "" {
+		// Tương thích cấu hình cũ: nếu không có path, thử key mặc định OpenSSH.
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, fmt.Errorf("không xác định được thư mục người dùng: %w", err)
@@ -98,6 +101,8 @@ func loadPrivateKey(keyPath, passphrase string) (ssh.Signer, error) {
 	}
 	defer keyFile.Close()
 
+	// Kiểm tra ngay trước khi đọc key để phát hiện quyền file bị thay đổi
+	// sau thời điểm key được thêm vào cấu hình.
 	if err := checkPrivateKeyPermissions(keyFile); err != nil {
 		return nil, fmt.Errorf("quyền truy cập private key không an toàn: %w", err)
 	}
@@ -109,6 +114,8 @@ func loadPrivateKey(keyPath, passphrase string) (ssh.Signer, error) {
 
 	signer, err := ssh.ParsePrivateKey(key)
 	if err != nil {
+		// Chỉ thử giải mã nếu parser báo key được mã hóa. Passphrase chỉ được
+		// dùng trong thao tác hiện tại, không được giữ lại trong store.
 		if _, ok := err.(*ssh.PassphraseMissingError); ok && passphrase != "" {
 			signer, err = ssh.ParsePrivateKeyWithPassphrase(key, []byte(passphrase))
 		}
@@ -122,6 +129,10 @@ func loadPrivateKey(keyPath, passphrase string) (ssh.Signer, error) {
 	return signer, nil
 }
 
+// openPrivateKeyFile kiểm tra path trỏ tới file thường, mở file rồi so sánh
+// thông tin từ handle với path lần nữa để phát hiện thay đổi giữa hai bước.
+// Symlink được chấp nhận nếu target cuối cùng là file thường ổn định; quyền
+// được kiểm tra trên handle thực sự sẽ được đọc.
 func openPrivateKeyFile(keyPath string) (*os.File, error) {
 	info, err := os.Stat(keyPath)
 	if err != nil {
@@ -152,6 +163,7 @@ func openPrivateKeyFile(keyPath string) (*os.File, error) {
 	return file, nil
 }
 
+// hostKeyCallback tìm known_hosts của tài khoản đang chạy backend.
 func hostKeyCallback() (ssh.HostKeyCallback, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -161,6 +173,8 @@ func hostKeyCallback() (ssh.HostKeyCallback, error) {
 	return newHostKeyCallback(knownHostsPath)
 }
 
+// newHostKeyCallback chỉ nạp host key đã được tin cậy trước đó. Không tự thêm
+// host mới và không bỏ qua trường hợp host key đã thay đổi.
 func newHostKeyCallback(knownHostsPath string) (ssh.HostKeyCallback, error) {
 	callback, err := knownhosts.New(knownHostsPath)
 	if err != nil {

@@ -10,6 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// secureManagedKeyDirectory tạo thư mục lưu key và áp dụng DACL hạn chế.
+// Lstat giúp từ chối đường dẫn cuối cùng nếu nó là symbolic link.
 func secureManagedKeyDirectory(path string) error {
 	if err := os.MkdirAll(path, 0700); err != nil {
 		return fmt.Errorf("không thể tạo thư mục key: %w", err)
@@ -27,6 +29,8 @@ func secureManagedKeyDirectory(path string) error {
 	return nil
 }
 
+// secureManagedKeyFile siết ACL của chính file vừa tạo qua handle,
+// sau đó đọc lại ACL để xác nhận chính sách được áp dụng.
 func secureManagedKeyFile(file *os.File) error {
 	path, err := windows.UTF16PtrFromString(file.Name())
 	if err != nil {
@@ -51,6 +55,9 @@ func secureManagedKeyFile(file *os.File) error {
 	return checkPrivateKeyPermissions(file)
 }
 
+// setManagedKeyACL chỉ cấp toàn quyền cho user hiện tại, SYSTEM và
+// Administrators. DACL được bảo vệ để quyền rộng hơn không kế thừa từ cha.
+// path khác rỗng dùng API theo tên file; nếu rỗng thì dùng handle có sẵn.
 func setManagedKeyACL(path string, handle windows.Handle) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -79,6 +86,8 @@ func setManagedKeyACL(path string, handle windows.Handle) error {
 	)
 }
 
+// checkPrivateKeyPermissions kiểm tra file thường, chủ sở hữu và các ACE
+// cho phép trên DACL. Lỗi đọc security descriptor/ACE phải làm kiểm tra fail.
 func checkPrivateKeyPermissions(file *os.File) error {
 	info, err := file.Stat()
 	if err != nil {
@@ -111,6 +120,7 @@ func checkPrivateKeyPermissions(file *os.File) error {
 		return fmt.Errorf("private key phải thuộc người dùng hiện tại")
 	}
 
+	// DACL không tồn tại đồng nghĩa không chứng minh được quyền được giới hạn.
 	dacl, _, err := descriptor.DACL()
 	if err != nil || dacl == nil {
 		if err != nil {
@@ -136,6 +146,8 @@ func checkPrivateKeyPermissions(file *os.File) error {
 		case windows.ACCESS_DENIED_ACE_TYPE:
 			continue
 		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			// ACE chỉ áp dụng lên đối tượng con không cấp quyền trực tiếp
+			// cho file private key hiện tại.
 			if ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 {
 				continue
 			}
@@ -144,6 +156,7 @@ func checkPrivateKeyPermissions(file *os.File) error {
 				return fmt.Errorf("ACL cấp quyền cho người dùng hoặc nhóm khác ngoài tài khoản hiện tại, SYSTEM và Administrators")
 			}
 		default:
+			// Không diễn giải kiểu ACE lạ theo hướng an toàn; từ chối rõ ràng.
 			return fmt.Errorf("ACL chứa kiểu quyền không được hỗ trợ (%d)", ace.Header.AceType)
 		}
 	}
